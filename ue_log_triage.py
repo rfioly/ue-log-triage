@@ -29,8 +29,23 @@ MISSING_ASSET = re.compile(
     r"|content is missing from cook\b",
     re.IGNORECASE,
 )
-ASSET_DETAIL = re.compile(r"^(?:Source package|Target package|Referenced object):\s*\S", re.IGNORECASE)
+ASSET_DETAIL = re.compile(r"^(Source package|Target package|Referenced object):\s*(?=\S)", re.IGNORECASE)
 ASSET_DETAIL_LOOKAHEAD = 7
+ASSET_PATH = re.compile(
+    r"(?<![\w./:\\-])(?P<package>/(?P<mount>[\w-]+)(?:/[\w-]+)+)"
+    r"(?P<object>\.[\w-]+(?::[\w-]+(?:[.:][\w-]+)*)?)?"
+    r"(?![\w/\\-]|[.:][\w-])"
+)
+ASSET_PATH_HINT = re.compile(r"\b(?:package(?: for cooking)?|asset|object)(?:\s+|:\s*)['\"]?$", re.IGNORECASE)
+EXPORT_PATH_HINT = re.compile(r"\b[\w-]+'$")
+BUILTIN_ASSET_MOUNTS = {"game": "/Game", "engine": "/Engine"}
+NON_ASSET_MOUNTS = {"script", "memory", "temp"}
+PHYSICAL_EXTENSIONS = {"uasset", "umap", "uexp", "ubulk", "uptnl", "pak", "ucas", "utoc"}
+ASSET_DETAIL_KEYS = {
+    "source package": "source_package",
+    "target package": "target_package",
+    "referenced object": "referenced_object",
+}
 UAT_EXIT = re.compile(r"^(?:AutomationTool exiting with )?ExitCode\s*=\s*(-?\d+)\b", re.IGNORECASE)
 WRAPPER_ERROR = re.compile(
     r"^(?:Unknown (?:Cook Failure|Error)|Cook failed|Build failed|AutomationTool was unable to run(?: successfully)?)[.!]?$",
@@ -159,6 +174,46 @@ def read_log(raw: io.BufferedReader, encoding: str | None, context_size: int) ->
         stream.detach()
 
 
+def asset_fields(finding: Finding) -> dict[str, str | list[str] | None]:
+    paths: dict[str, str] = {}
+    fields: dict[str, str | list[str] | None] = dict.fromkeys(ASSET_DETAIL_KEYS.values())
+
+    for text in (finding.message, *finding.details):
+        detail = ASSET_DETAIL.match(text)
+        for match in ASSET_PATH.finditer(text):
+            mount = match["mount"].lower()
+            object_suffix = match["object"] or ""
+            if mount in NON_ASSET_MOUNTS or object_suffix[1:].lower() in PHYSICAL_EXTENSIONS:
+                continue
+
+            prefix = text[max(0, match.start() - 80):match.start()]
+            if mount not in BUILTIN_ASSET_MOUNTS and not (
+                ASSET_PATH_HINT.search(prefix) or EXPORT_PATH_HINT.search(prefix)
+            ):
+                continue
+
+            package = match["package"]
+            if mount in BUILTIN_ASSET_MOUNTS:
+                package = BUILTIN_ASSET_MOUNTS[mount] + package[len(mount) + 1:]
+            paths.setdefault(package.casefold(), package)
+            if detail:
+                key = ASSET_DETAIL_KEYS[detail[1].lower()]
+                if fields[key] is None:
+                    fields[key] = package + object_suffix if key == "referenced_object" else package
+
+    fields["paths"] = list(paths.values())
+    return fields
+
+
+def make_report(findings: Iterable[Finding], source: str) -> dict[str, object]:
+    """Serialize analyzed findings using the JSON CLI report schema."""
+    return {
+        "schema_version": 1,
+        "source": source,
+        "findings": [{**asdict(finding), "assets": asset_fields(finding)} for finding in findings],
+    }
+
+
 def print_report(findings: list[Finding], source: str) -> None:
     if not findings:
         print(f"{source}: no recognized packaging diagnostics")
@@ -203,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
     if args.format == "json":
-        print(json.dumps({"source": source, "findings": [asdict(finding) for finding in findings]}, indent=2))
+        print(json.dumps(make_report(findings, source), indent=2))
     else:
         print_report(findings, source)
     return int(args.fail_on_findings and bool(findings))

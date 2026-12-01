@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from ue_log_triage import make_report, read_log
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -151,6 +153,61 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0]["details"], details)
         self.assertEqual(findings[0]["count"], 2)
+
+    def test_cook_asset_fields_preserve_package_roles_and_subobject_path(self):
+        findings = self.analyze(
+            [
+                "LogCook: Error: Content is missing from cook. Source package referenced an "
+                "object in target package but the object was stripped out of the target package when saved.",
+                "    Source package: /Game/Maps/Demo",
+                "    Target package: /MyPlugin/VFX/NS_Sparks",
+                "    Referenced object: /MyPlugin/VFX/NS_Sparks.NS_Sparks:NiagaraDataInterface_0.Overrides",
+            ],
+            "--context", "0",
+        )
+
+        self.assertEqual(
+            findings[0]["assets"],
+            {
+                "paths": ["/Game/Maps/Demo", "/MyPlugin/VFX/NS_Sparks"],
+                "source_package": "/Game/Maps/Demo",
+                "target_package": "/MyPlugin/VFX/NS_Sparks",
+                "referenced_object": "/MyPlugin/VFX/NS_Sparks.NS_Sparks:NiagaraDataInterface_0.Overrides",
+            },
+        )
+
+    def test_only_recognizes_package_paths_in_asset_messages(self):
+        findings = self.analyze(
+            [
+                "LogLinker: Warning: Failed to load package '/MyPlugin/Props/Tray.Tray' referenced by "
+                "StaticMesh'/Engine/BasicShapes/Cube.Cube' from /game/道具/灯.灯 and /Game/道具/灯.灯. "
+                "Disk paths: C:/Game/Project/Source/Main.cpp, /tmp/Editor/Content/Tray.uasset, "
+                "//server/share/Content/Tree, https://example.com/Game/NotAnAsset, /Script/Engine.Actor.",
+            ]
+        )
+
+        self.assertEqual(
+            findings[0]["assets"],
+            {
+                "paths": ["/MyPlugin/Props/Tray", "/Engine/BasicShapes/Cube", "/Game/道具/灯"],
+                "source_package": None,
+                "target_package": None,
+                "referenced_object": None,
+            },
+        )
+
+    def test_python_report_matches_versioned_cli_report(self):
+        log = ROOT / "examples" / "packaging.log"
+        result = run_cli(str(log), "--format", "json", "--context", "0")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with log.open("rb") as buffer:
+            report = make_report(read_log(buffer, encoding=None, context_size=0), str(log))
+
+        self.assertEqual(report, json.loads(result.stdout))
+        self.assertEqual(report["schema_version"], 1)
+        self.assertEqual(report["source"], str(log))
+        self.assertEqual(report["findings"][0]["assets"]["paths"], [])
 
     def test_successful_log_returns_no_findings(self):
         findings = self.analyze(
