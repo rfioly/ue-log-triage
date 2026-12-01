@@ -1,0 +1,13 @@
+LogInit: Display: Synthetic packaging diagnostics for DemoProject
+UATHelper: Packaging (Windows): Running UnrealBuildTool for DemoProject
+UATHelper: Packaging (Windows): C:\DemoProject\Source\DemoProject\DemoActor.cpp(42): error C2065: 'DemoValue': undeclared identifier
+UATHelper: Packaging (Windows): Running Cook for /Game/Maps/Demo
+UATHelper: Packaging (Windows): LogCook: Error: Failed to save cooked package /Game/Maps/Demo
+UATHelper: Packaging (Windows): LogCook: Error: Content is missing from cook. A source package references a target package that was marked NeverCook.
+UATHelper: Packaging (Windows): Source package: /Game/Maps/Demo
+UATHelper: Packaging (Windows): Target package: /Game/Props/DemoCrate
+UATHelper: Packaging (Windows): Referenced object: /Game/Props/DemoCrate.DemoCrate
+UATHelper: Packaging (Windows): LogLinker: Warning: VerifyImport: Failed to load package for import object 'Package /Game/Props/DemoSign'
+UATHelper: Packaging (Windows): LogInit: Display: LogLinker: Warning: VerifyImport: Failed to load package for import object 'Package /Game/Props/DemoSign'
+UATHelper: Packaging (Windows): AutomationTool exiting with ExitCode=25 (Error_UnknownCookFailure)
+PackagingResults: Error: Unknown Cook Failure
